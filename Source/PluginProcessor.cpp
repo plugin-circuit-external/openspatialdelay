@@ -1523,6 +1523,7 @@ void BinauralRenderer::invalidateSources()
 void OpenSpatialDelayProcessor::prepareHRTF (bool isBinaural)
 {
     hrtfLoader.reset();
+    hasHRTFLoader.store (false, std::memory_order_relaxed);
     rendererXfading_ = false;
     rendererXfadeActive_.store (false, std::memory_order_release);
     prevActiveRendererIdx_ = activeRendererIndex.load (std::memory_order_relaxed);
@@ -1556,7 +1557,8 @@ void OpenSpatialDelayProcessor::continueLoadingHRTF()
     const int wanted = targetHRTFProfile.load (std::memory_order_relaxed);
     if (wanted == loadedHRTFProfileIndex)
     {
-        hrtfLoader.reset();
+        hrtfLoader.reset();  // the user went back before it was finished
+        hasHRTFLoader.store (false, std::memory_order_relaxed);
         return;
     }
 
@@ -1564,34 +1566,27 @@ void OpenSpatialDelayProcessor::continueLoadingHRTF()
     {
         hrtfLoader = std::make_unique<PackedHRTF> (hrtf_sets::get (wanted), static_cast<float> (currentSampleRate));
         hrtfLoaderProfile = wanted;
+        hasHRTFLoader.store (true, std::memory_order_relaxed);
         loadingBudget = 0.0;
-        loadingAudioStart = audio;
-        loadingClockStart = clock;
+        blockLoad = audioPassed > 0.0 ? juce::jmin (1.0, needed / audioPassed) : 0.0;
         audioMovedAt = clock;
         return;  // what has passed since the last set was loaded doesn't count
     }
 
-    if (audioPassed > 0.0)
+    if (audioPassed > 0.0 || clock < audioMovedAt)  // the clock may be set back
         audioMovedAt = clock;
+    if (audioPassed > 0.0)
+        blockLoad += (juce::jmin (1.0, needed / audioPassed) - blockLoad) * juce::jmin (1.0, audioPassed / 50.0);
 
-    if (audio - loadingAudioStart > clock - loadingClockStart + 250.0)
-    {
-        // The host renders faster than real time. Nobody hears a late block there, but the wrong set
-        offlineRenderWaits.store (true, std::memory_order_release);
-        hrtfLoader->finish();
-    }
-    else
-    {
-        const bool isStopped = clock - audioMovedAt > 100.0;
-        const auto share = isStopped ? 8.0 : juce::jmin (100.0, juce::jlimit (0.1 * audioPassed, 0.5 * audioPassed, 0.75 * audioPassed - needed));
-        loadingBudget = juce::jmin (0.0, loadingBudget) + share;  // what was too much last time counts, what was left doesn't
-        if (loadingBudget > 0.0)
-            loadingBudget -= hrtfLoader->work (loadingBudget);
-        if (! hrtfLoader->isFinished())
-            return;
-    }
-
-    const juce::ScopeGuard endWaiting { [&] { offlineRenderWaits.store (false, std::memory_order_release); } };
+    // 0.3 ms stay free, since neither all blocks nor all pieces take the same time
+    const auto left = (0.8 - blockLoad) * audioPassed - 0.3;
+    const bool isStopped = clock - audioMovedAt > 100.0;
+    const auto share = isStopped ? 8.0 : juce::jmin (100.0, juce::jlimit (0.1 * audioPassed, 0.5 * audioPassed, left));
+    loadingBudget = juce::jmin (0.0, loadingBudget) + share;  // what was too much last time counts, what was left doesn't
+    if (loadingBudget > 0.0)
+        loadingBudget -= hrtfLoader->work (loadingBudget);
+    if (! hrtfLoader->isFinished())
+        return;
 
     // The audio thread may still be fading from the renderer that comes next, or about to start that
     if (rendererSeen.load (std::memory_order_acquire) != activeRendererIndex.load (std::memory_order_relaxed)
@@ -1603,19 +1598,20 @@ void OpenSpatialDelayProcessor::continueLoadingHRTF()
     renderer.hrtfDatabase.adopt (hrtfLoader->release());
     renderer.setProfile (renderer.hrtfDatabase.isLoaded() ? wanted : 0);
     hrtfLoader.reset();
+    hasHRTFLoader.store (false, std::memory_order_relaxed);
 
     activeRendererIndex.store (prepareRendererIndex, std::memory_order_release);
     prepareRendererIndex = 1 - prepareRendererIndex;
     loadedHRTFProfileIndex = wanted;
 }
 
-/** Audio thread: ends a crossfade, or keeps one from starting. */
-void OpenSpatialDelayProcessor::leaveInactiveRenderer()
+/** Audio thread, for a block that no renderer plays: ends a crossfade, and hands the other renderer to the main thread. */
+void OpenSpatialDelayProcessor::leaveInactiveRenderer (int active)
 {
     rendererXfading_ = false;
-    prevActiveRendererIdx_ = activeRendererIndex.load (std::memory_order_acquire);
+    prevActiveRendererIdx_ = active;
     rendererXfadeActive_.store (false, std::memory_order_release);
-    rendererSeen.store (prevActiveRendererIdx_, std::memory_order_release);
+    rendererSeen.store (active, std::memory_order_release);
 }
 #else
 void OpenSpatialDelayProcessor::loadHRTFProfileIntoRenderer (
@@ -3200,7 +3196,7 @@ void OpenSpatialDelayProcessor::reset()
     lfeFilter.reset();
 
     // The main thread may be preparing the other renderer. That one starts from silence anyway
-    leaveInactiveRenderer();
+    leaveInactiveRenderer (activeRendererIndex.load (std::memory_order_acquire));
     binauralRenderers[prevActiveRendererIdx_].reset();
 }
 #endif
@@ -4496,13 +4492,12 @@ void OpenSpatialDelayProcessor::processBlock (juce::AudioBuffer<float>& buffer,
         return;
 
   #if OSD_WCLAP
-    while (offlineRenderWaits.load (std::memory_order_acquire)) {}  // only faster than real time, while another thread finishes loading
-
     const auto blockStart = juce::Time::getMillisecondCounterHiRes();
     const juce::ScopeGuard countBlock { [&] {
         const auto add = [] (std::atomic<double>& sum, double value) { sum.store (sum.load (std::memory_order_relaxed) + value, std::memory_order_relaxed); };
-        add (processingTime, juce::jmax (0.0, juce::Time::getMillisecondCounterHiRes() - blockStart));
-        add (audioTime, numSamples * 1000.0 / currentSampleRate);
+        const auto length = numSamples * 1000.0 / currentSampleRate;
+        add (processingTime, juce::jlimit (0.0, 10.0 * length, juce::Time::getMillisecondCounterHiRes() - blockStart));  // the clock may be set
+        add (audioTime, length);
     } };
   #endif
 
@@ -4646,6 +4641,9 @@ void OpenSpatialDelayProcessor::processBlock (juce::AudioBuffer<float>& buffer,
 
     // --- HRTF profile management (block-rate, binaural only) ---
     bool useHRTF = false;
+  #if OSD_WCLAP
+    const auto activeRendererNow = activeRendererIndex.load (std::memory_order_acquire);
+  #endif
     if (isBinaural)
     {
         // Signal target profile for background loading (timer thread handles actual load)
@@ -4656,10 +4654,8 @@ void OpenSpatialDelayProcessor::processBlock (juce::AudioBuffer<float>& buffer,
         useHRTF = ! activeRenderer.isSimpleMode();
     }
   #if OSD_WCLAP
-    else
-    {
-        leaveInactiveRenderer();
-    }
+    if (! useHRTF)
+        leaveInactiveRenderer (activeRendererNow);
   #endif
 
     // --- Build layout context for surround only ---

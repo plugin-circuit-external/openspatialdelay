@@ -97,22 +97,34 @@ struct PackedHRTF::Resampler
         }
     }
 
-    void process (const float* in, float* out)
+    /** A part of the responses for all ears, one after the other. To be called until it returns true. */
+    bool process (const float* in, float* out, size_t numEars)
     {
+        const auto ear = next / numIn, first = next % numIn;
+        const auto end = juce::jmin (numIn, first + 1 + 32768 / numOut);
         auto* const sum = sums.data();
-        std::fill (sums.begin(), sums.end(), 0.0);
-        for (size_t i = 0; i < numIn; ++i)
+        if (first == 0)
+            std::fill (sums.begin(), sums.end(), 0.0);
+        for (size_t i = first; i < end; ++i)
         {
-            const auto value = in[i];
+            const auto value = in[ear * numIn + i];
             const auto* const column = matrix.data() + i * numOut;
             for (size_t j = 0; j < numOut; ++j)
                 sum[j] += value * column[j];
         }
+        next += end - first;
+        if (end < numIn)
+            return false;
+
         for (size_t j = 0; j < numOut; ++j)
-            out[j] = (float) sum[j];
+            out[ear * numOut + j] = (float) sum[j];
+        if (ear + 1 < numEars)
+            return false;
+        next = 0;
+        return true;
     }
 
-    size_t numIn, numOut;
+    size_t numIn, numOut, next = 0;
     std::vector<float> matrix;
     std::vector<double> sums;
     SpeexResamplerState* state = nullptr;
@@ -351,10 +363,9 @@ void PackedHRTF::processDirection()
     {
         std::memcpy (out, in, numIn * sizeof (float));
     }
-    else
+    else if (! resampler->process (in, out, 2))
     {
-        resampler->process (in, out);
-        resampler->process (in + header.length, out + hrtf.N);
+        return;
     }
 
     if (stage == Stage::loudness)

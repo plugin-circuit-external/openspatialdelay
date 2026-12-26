@@ -943,6 +943,7 @@ private:
   #if OSD_WCLAP
     // The HRTF sets are loaded a small piece at a time, see wclap/hrtf/packed_hrtf.h
     std::unique_ptr<PackedHRTF> hrtfLoader;
+    std::atomic<bool> hasHRTFLoader { false };
     int hrtfLoaderProfile = 0;
     double hrtfSampleRate = 0.0;
     void prepareHRTF (bool isBinaural);
@@ -950,13 +951,12 @@ private:
 
     // Of all blocks so far, in milliseconds. The audio thread writes them, the loader takes a share of what is left
     std::atomic<double> audioTime { 0.0 }, processingTime { 0.0 };
-    double audioTimeSeen = 0.0, processingTimeSeen = 0.0, loadingBudget = 0.0, loadingAudioStart = 0.0, loadingClockStart = 0.0, audioMovedAt = 0.0;
+    double audioTimeSeen = 0.0, processingTimeSeen = 0.0, loadingBudget = 0.0, blockLoad = 0.0, audioMovedAt = 0.0;
 
     // The renderer that the audio thread knows as the active one. After a swap it may start to fade from the other until it has
     // written the new one here and rendererXfadeActive_ is false. Then the other belongs to the main thread
     std::atomic<int> rendererSeen { 0 };
-    void leaveInactiveRenderer();
-    std::atomic<bool> offlineRenderWaits { false };
+    void leaveInactiveRenderer (int active);
   #endif
 
     // v1.0.4: Renderer-level crossfade for smooth HRTF profile switching (issue #90).

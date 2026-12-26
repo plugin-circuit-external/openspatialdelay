@@ -189,7 +189,12 @@ struct ProcessorAccess
     /** The user's presets may have changed on disk. The selected one stays, if it is still there. */
     static void reloadPresets (P& p) { p.loadAllPresets(); }
 
-    static bool isLoadingHRTF (const P& p) { return p.targetHRTFProfile.load (std::memory_order_relaxed) != p.loadedHRTFProfileIndex.load (std::memory_order_relaxed); }
+    /** Also true after a load that isn't wanted any more, until loadHRTF() has ended it. */
+    static bool isLoadingHRTF (const P& p)
+    {
+        return p.hasHRTFLoader.load (std::memory_order_relaxed)
+               || p.targetHRTFProfile.load (std::memory_order_relaxed) != p.loadedHRTFProfileIndex.load (std::memory_order_relaxed);
+    }
 
     /** Nothing before the host has activated the plugin. */
     static void loadHRTF (P& p)
