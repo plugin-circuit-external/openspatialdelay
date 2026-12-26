@@ -192,9 +192,9 @@ struct ProcessorAccess
     static bool isLoadingHRTF (const P& p) { return p.targetHRTFProfile.load (std::memory_order_relaxed) != p.loadedHRTFProfileIndex.load (std::memory_order_relaxed); }
 
     /** Nothing before the host has activated the plugin. */
-    static void loadHRTF (P& p, double milliseconds)
+    static void loadHRTF (P& p)
     {
         if (! p.monoInputBuffer.empty())
-            p.continueLoadingHRTF (milliseconds);
+            p.continueLoadingHRTF();
     }
 };

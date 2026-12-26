@@ -7,7 +7,7 @@ homepage = "https://github.com/Spatial-Media-Lab/OpenSpatialDelay"
 
 [upstream]
 repository = "https://github.com/Spatial-Media-Lab/OpenSpatialDelay"
-commit = "14947a0ffa9e26087e546a141b437a93d5c4ae45"
+commit = "22305497233b6082b6615f3f782815e0d6c51aad"
 changes = "Built for WebAssembly, with the editor as a separate web module and the HRTF sets repacked. Without OSC, which needs a network."
 
 [[component]]
@@ -18,6 +18,24 @@ revision = "33974839677da7044ef5a70be7ad5550735aae6e"
 note = "without its reader"
 paths = ["wclap/libmysofa"]
 notice = ["wclap/libmysofa/LICENSE"]
+
+[[component]]
+name = "Speex resampler"
+license = "BSD-3-Clause"
+url = "https://gitlab.xiph.org/xiph/speexdsp"
+copyright = ["Copyright (C) 2007-2008 Jean-Marc Valin", "Copyright (C) 2008 Thorvald Natvig"]
+note = "as libmysofa contains it"
+paths = ["wclap/libmysofa/src/resampler"]
+notice = ["wclap/licenses/speex-resampler.txt"]
+
+[[component]]
+name = "kdtree"
+license = "BSD-3-Clause"
+url = "https://github.com/jtsiomb/kdtree"
+copyright = ["Copyright (C) 2007-2011 John Tsiombikas"]
+note = "as libmysofa contains it"
+paths = ["wclap/libmysofa/src/hrtf/kdtree.c", "wclap/libmysofa/src/hrtf/kdtree.h"]
+notice = ["wclap/licenses/kdtree.txt"]
 
 # HRTF sets, by the name the plugin's menu gives them
 [[component]]

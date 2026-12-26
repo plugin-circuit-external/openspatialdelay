@@ -171,12 +171,10 @@ public:
     }
 
   #if OSD_WCLAP
-    // The window is all the space there is. JUCE 8.0.18 opens the menu over its box, where the trajectory's would show two lines
+    // The window is all the space there is. JUCE 8.0.18 opens the menu with the selected line over the box, which hides those above
     juce::PopupMenu::Options getOptionsForComboBoxPopupMenu (juce::ComboBox& box, juce::Label& label) override
     {
-        const auto options = LookAndFeel_V4::getOptionsForComboBoxPopupMenu (box, label);
-        const bool isLow = box.getScreenBounds().getCentreY() > box.getTopLevelComponent()->getScreenBounds().getCentreY();
-        return isLow ? options.withItemThatMustBeVisible (0) : options;
+        return LookAndFeel_V4::getOptionsForComboBoxPopupMenu (box, label).withItemThatMustBeVisible (0);
     }
   #endif
 

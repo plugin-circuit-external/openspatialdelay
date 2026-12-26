@@ -85,7 +85,7 @@ struct Page final : wclap_juce::PageExtension
         return ProcessorAccess::isLoadingHRTF (p) || p.configOutputFormat.load (std::memory_order_relaxed) != appliedFormat.load (std::memory_order_relaxed);
     }
 
-    /** A page that isn't isolated runs this in the audio thread, so an HRTF set is loaded a millisecond at a time. */
+    /** A page that isn't isolated runs this in the audio thread, so an HRTF set is loaded in small pieces. */
     void runMainThread (juce::AudioProcessor& processor) override
     {
         auto& p = static_cast<OpenSpatialDelayProcessor&> (processor);
@@ -95,7 +95,7 @@ struct Page final : wclap_juce::PageExtension
             p.requestOutputFormatChange (format);
 
         if (ProcessorAccess::isLoadingHRTF (p))
-            ProcessorAccess::loadHRTF (p, 1.0);
+            ProcessorAccess::loadHRTF (p);
     }
 
 private:

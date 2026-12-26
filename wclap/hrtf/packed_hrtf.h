@@ -3,7 +3,8 @@
     takes up to 1.5 seconds. A page that isn't isolated runs the module's main thread in the audio thread, so there it must
     never take long.
 
-    The result is what mysofa_open_data() makes of the SOFA file, to the bit.
+    The result is what mysofa_open_data() makes of the SOFA file: to the bit at the set's own sample rate, and within the last bits
+    at others.
 */
 
 #pragma once
@@ -29,11 +30,12 @@ public:
     PackedHRTF (HRTFSet set, float sampleRate);
     ~PackedHRTF();
 
-    /** If it has thousands of directions and all of them need another sample rate. */
-    bool isSlow() const;
+    /** Works for about this long, one piece of much less than a millisecond at least. Returns how long that has probably taken. */
+    double work (double milliseconds);
+    bool isFinished() const { return stage == Stage::done || stage == Stage::failed; }
 
-    /** Works until about this much time has passed. A single piece takes less than a millisecond. Returns true when finished. */
-    bool work (double milliseconds);
+    /** Does all that is left. */
+    void finish();
 
     /** The set, for mysofa_close() to free. Null if it isn't finished or the data is damaged. */
     MYSOFA_EASY* release();
@@ -46,19 +48,26 @@ private:
     void readPlaces();
     void addToTree();
     void processDirection();
-    bool readBlock (uint32_t index, size_t numValues);
-    void resample (const float* in, float* out);
+    enum class Progress { busy, done, failed };
+    Progress readBlock (uint32_t index, size_t numValues);
 
     const uint8_t* data;
     size_t size;
     float sampleRate;
 
-    enum class Stage { start, places, tree, loudness, responses, done, failed } stage = Stage::start;
+    enum class Stage { start, places, tree, filter, loudness, responses, done, failed } stage = Stage::start;
     MYSOFA_EASY* easy = nullptr;
     std::unique_ptr<Resampler> resampler;
     std::vector<float> places, block;
     std::vector<uint8_t> planes;
     std::vector<size_t> blockStarts;
+    std::unique_ptr<juce::InputStream> stream; // while a block is being read
+    size_t numRead = 0;
     uint32_t position = 0, blockInMemory = 0xffffffff;
     float gain = 1.0f;
+
+    // The clock of an AudioWorklet only ticks every millisecond, so it can't time a single piece: these are of the last thousand
+    // of the same stage, and at first a careful guess
+    double timeSpent = 3.0;
+    int numPieces = 40;
 };
