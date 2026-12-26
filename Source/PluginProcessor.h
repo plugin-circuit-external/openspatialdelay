@@ -12,6 +12,10 @@
 // libmysofa — SOFA file reader for HRTF data
 struct MYSOFA_EASY;  // Forward declaration (avoids including mysofa.h in header)
 
+#if OSD_WCLAP
+ #include "hrtf/packed_hrtf.h"
+#endif
+
 // #############################################################################
 // SPATIAL MEDIA LIBRARY — Extraction Guide
 // Sections marked "SPATIAL MEDIA LIBRARY" or "SPATIAL FRAMEWORK" are reusable
@@ -313,6 +317,11 @@ public:
     /** Unload current profile and free resources. */
     void unload();
 
+  #if OSD_WCLAP
+    /** Takes a loaded set, or nullptr for none. */
+    void adopt (MYSOFA_EASY* set);
+  #endif
+
     /** Convert a raw HRIR to minimum-phase in-place using cepstral decomposition.
         Preserves magnitude spectrum but removes excess phase, so time-domain
         interpolation between adjacent HRIRs produces smooth spectral transitions
@@ -612,6 +621,10 @@ class OpenSpatialDelayProcessor : public juce::AudioProcessor,
                                   private juce::Timer,
                                   private juce::OSCReceiver::Listener<juce::OSCReceiver::MessageLoopCallback>
 {
+  #if OSD_WCLAP
+    friend struct ProcessorAccess;  // wclap/sync.h: what the editor shows of an engine in another module
+  #endif
+
 public:
     static constexpr int MAX_OBJECTS = 12;
     static constexpr int MAX_DELAY_SECONDS = 24;  // 12 objects × 2s max base delay
@@ -700,6 +713,9 @@ public:
     void prepareToPlay (double sampleRate, int samplesPerBlock) override;
     void releaseResources() override;
     void processBlock (juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
+  #if OSD_WCLAP
+    void reset() override;
+  #endif
 
     //--------------------------------------------------------------------------
     bool isBusesLayoutSupported (const BusesLayout& layouts) const override;
@@ -838,6 +854,8 @@ public:
     void loadPreset (int index);
     void saveUserPreset (const juce::String& name);
     void saveUserPreset (const juce::String& name, const juce::String& category);
+    /** Adds a preset file to the user's and selects it. False if it isn't one, then nothing changes. */
+    bool importPreset (const juce::File& source);
     void loadNextPreset();
     void loadPreviousPreset();
     static juce::File getPresetDirectory();
@@ -920,7 +938,17 @@ private:
     int prepareRendererIndex = 1;
     void loadHRTFProfile (int profileIndex);
     void loadHRTFProfileIntoRenderer (int profileIndex, BinauralRenderer& renderer);
-    int loadedHRTFProfileIndex = -1;
+    std::atomic<int> loadedHRTFProfileIndex { -1 };
+
+  #if OSD_WCLAP
+    // The HRTF sets are loaded a small piece at a time, see wclap/hrtf/packed_hrtf.h
+    std::unique_ptr<PackedHRTF> hrtfLoader;
+    int hrtfLoaderProfile = 0;
+    double hrtfSampleRate = 0.0;
+    juce::uint32 lastRendererSwap = 0;
+    void prepareHRTF (bool isBinaural);
+    void continueLoadingHRTF (double milliseconds);
+  #endif
 
     // v1.0.4: Renderer-level crossfade for smooth HRTF profile switching (issue #90).
     // When the active renderer swaps, the new convolver's overlap buffer is empty,
@@ -1270,6 +1298,7 @@ private:
     std::vector<int> categorizedOrder;   // v0.9: maps sequential position → index into allPresets
     void loadAllPresets();               // v1.0: load factory from compiled-in array + user from disk
     void rebuildCategorizedOrder();
+    bool writeUserPreset (const PresetData& pd);
     PresetData captureCurrentState() const;
     // serializePresetToJson() and parsePresetJson() are now free functions in PresetData.h
 

@@ -1,0 +1,15 @@
+The CIPIC HRTF Database, subject 003, 44.1 kHz, 200 samples: 1250 directions.
+Copyright (c) 2001 The Regents of the University of California. All Rights Reserved.
+
+The Regents of the University of California hereby grant users permission to reproduce and/or use materials available therein for any
+purpose- educational, research or commercial. However, each reproduction of any part of the materials must include the copyright notice,
+if it is present. In addition, as a courtesy, if these materials are used in published research, this use should be acknowledged in the
+publication. If these materials are used in the development of commercial products, the Regents of the University of California request
+that written acknowledgment of such use be sent to: CIPIC- Center for Image Processing and Integrated Computing, University of
+California, 1 Shields Avenue, Davis, CA 95616-8553
+
+V. R. Algazi, R. O. Duda, D. M. Thompson and C. Avendano: The CIPIC HRTF Database. Proc. 2001 IEEE Workshop on Applications of Signal
+Processing to Audio and Electroacoustics, pp. 99-102, Mohonk Mountain House, New Paltz, NY, Oct. 21-24, 2001.
+
+Converted to SOFA by Piotr Majdak and Michael Mihocic, Acoustics Research Institute, OeAW. Repacked from that file here with its values
+rounded to 32 bits, as libmysofa reads them.

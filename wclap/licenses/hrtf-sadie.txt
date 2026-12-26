@@ -1,0 +1,9 @@
+SADIE II database, subject D2, 48 kHz, 256 samples: 8802 directions.
+Copyright 2018, University of York. Licensed under the Apache License, Version 2.0.
+
+This product includes data developed at The Audio Lab, University of York, UK (Cal Armstrong, Lewis Thresh, Gavin Kearney).
+https://www.york.ac.uk/sadie-project/database.html
+C. Armstrong, L. Thresh, D. Murphy, G. Kearney: A Perceptual Evaluation of Individual and Non-Individual HRTFs: A Case Study of the
+SADIE II Database. Applied Sciences 8(11), 2018. https://doi.org/10.3390/app8112029
+
+Changed: repacked from the SOFA file with its values rounded to 32 bits, as libmysofa reads them.

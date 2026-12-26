@@ -1,0 +1,97 @@
+version = "1.0.0"
+title = "OpenSpatialDelay"
+description = "Multitap delay with twelve taps placed and moved in 3D, for headphones, stereo, surround and Ambisonics."
+authors = ["Andrew Rahman", "Spatial Media Lab"]
+license = "GPL-3.0-only"
+homepage = "https://github.com/Spatial-Media-Lab/OpenSpatialDelay"
+
+[upstream]
+repository = "https://github.com/Spatial-Media-Lab/OpenSpatialDelay"
+commit = "14947a0ffa9e26087e546a141b437a93d5c4ae45"
+changes = "Built for WebAssembly, with the editor as a separate web module and the HRTF sets repacked. Without OSC, which needs a network."
+
+[[component]]
+name = "libmysofa"
+license = "BSD-3-Clause"
+url = "https://github.com/hoene/libmysofa"
+revision = "33974839677da7044ef5a70be7ad5550735aae6e"
+note = "without its reader"
+paths = ["wclap/libmysofa"]
+notice = ["wclap/libmysofa/LICENSE"]
+
+# HRTF sets, by the name the plugin's menu gives them
+[[component]]
+name = "SADIE II database, subject D2 (Immersive)"
+kind = "samples"
+license = "Apache-2.0"
+url = "https://www.york.ac.uk/sadie-project/database.html"
+copyright = ["Copyright 2018, University of York"]
+paths = ["wclap/hrtf/sadie_d2_ku100.hrtf"]
+notice = ["wclap/licenses/hrtf-sadie.txt", "kit:licenses/Apache-2.0.txt"]
+
+[[component]]
+name = "CIPIC HRTF Database, subject 003 (Natural)"
+kind = "samples"
+license = "LicenseRef-CIPIC"
+url = "https://doi.org/10.1109/ASPAA.2001.969552"
+copyright = ["Copyright (c) 2001 The Regents of the University of California"]
+note = "any use, with the copyright notice"
+paths = ["wclap/hrtf/cipic_subject_003.hrtf"]
+notice = ["wclap/licenses/hrtf-cipic.txt"]
+
+[[component]]
+name = "HUTUBS HRTF database, subject pp2 (Precise)"
+kind = "samples"
+license = "CC-BY-4.0"
+url = "https://doi.org/10.14279/depositonce-8487"
+copyright = ["Fabian Brinkmann, Manoj Dinakaran, Robert Pelzer, Jan Joschka Wohlgemuth, Fabian Seipel, Daniel Voss, Peter Grosche, Stefan Weinzierl"]
+note = "repacked"
+paths = ["wclap/hrtf/hutubs_pp2.hrtf"]
+notice = ["wclap/licenses/hrtf-hutubs.txt"]
+
+[[component]]
+name = "Neumann KU 100 far field HRIR compilation (Spatial)"
+kind = "samples"
+license = "CC-BY-3.0"
+url = "https://doi.org/10.5281/zenodo.3928297"
+copyright = ["Benjamin Bernschütz, Technische Hochschule Köln"]
+note = "repacked"
+paths = ["wclap/hrtf/bernschuetz_ku100.hrtf"]
+notice = ["wclap/licenses/hrtf-bernschuetz.txt"]
+
+[[component]]
+name = "MIT KEMAR HRTF measurements, large pinna (Studio Reference)"
+kind = "samples"
+license = "LicenseRef-MIT-KEMAR"
+url = "https://sound.media.mit.edu/resources/KEMAR.html"
+copyright = ["Copyright 1994 by the MIT Media Laboratory"]
+note = "any use, if the authors Bill Gardner and Keith Martin are cited"
+paths = ["wclap/hrtf/mit_kemar_large_pinna.hrtf"]
+notice = ["wclap/licenses/hrtf-kemar.txt"]
+
+[[component]]
+name = "DM Sans"
+kind = "font"
+license = "OFL-1.1"
+url = "https://github.com/googlefonts/dm-fonts"
+copyright = ["Copyright 2014 The DM Sans Project Authors (https://github.com/googlefonts/dm-fonts)"]
+paths = ["fonts/DM_Sans-Regular.ttf", "fonts/DM_Sans-Medium.ttf", "fonts/DM_Sans-SemiBold.ttf", "fonts/DM_Sans-Bold.ttf"]
+notice = ["wclap/licenses/DM-Sans-OFL.txt"]
+
+[[component]]
+name = "JetBrains Mono"
+kind = "font"
+license = "OFL-1.1"
+url = "https://github.com/JetBrains/JetBrainsMono"
+copyright = ["Copyright 2020 The JetBrains Mono Project Authors (https://github.com/JetBrains/JetBrainsMono)"]
+paths = ["fonts/JetBrains_Mono-Regular.ttf", "fonts/JetBrains_Mono-Medium.ttf", "fonts/JetBrains_Mono-Bold.ttf"]
+notice = ["wclap/licenses/JetBrains-Mono-OFL.txt"]
+
+[[component]]
+name = "Roboto"
+kind = "font"
+license = "OFL-1.1"
+url = "https://github.com/googlefonts/roboto-classic"
+copyright = ["Copyright 2011 The Roboto Project Authors (https://github.com/googlefonts/roboto-classic)"]
+paths = ["fonts/Roboto-Medium.ttf"]
+notice = ["wclap/licenses/Roboto-OFL.txt"]

@@ -2662,6 +2662,20 @@ OpenSpatialDelayEditor::OpenSpatialDelayEditor (OpenSpatialDelayProcessor& p)
     };
     addAndMakeVisible (oscSendPortLabel);
 
+  #if OSD_WCLAP
+    // There is no network. The settings stay in the state, for a host that runs the original
+    for (juce::Button* button : { static_cast<juce::Button*> (oscToggleButton.get()), static_cast<juce::Button*> (oscSendToggleButton.get()) })
+    {
+        button->setEnabled (false);
+        button->setAlpha (0.3f);
+    }
+    for (auto* label : { &oscPortLabel, &oscSendIPLabel, &oscSendPortLabel })
+    {
+        label->setEnabled (false);
+        label->setColour (juce::Label::textColourId, Colours_OSD::textSecondary.withAlpha (0.3f));
+    }
+  #endif
+
     // --- v0.9: FLT toggle — directly controls filterEnabled parameter ---------
     fltToggle = std::make_unique<IndicatorToggle> ("FLT", Colours_OSD::accentViolet,
                                                     osdLookAndFeel->jetbrainsMedium);
@@ -3054,6 +3068,12 @@ void OpenSpatialDelayEditor::showPresetMenu()
         }
     }
 
+  #if OSD_WCLAP
+    constexpr int importId = 1000000;
+    mainMenu.addSeparator();
+    mainMenu.addItem (importId, "Import...");
+  #endif
+
     mainMenu.setLookAndFeel (&*osdLookAndFeel);
     mainMenu.showMenuAsync (
         juce::PopupMenu::Options()
@@ -3063,6 +3083,13 @@ void OpenSpatialDelayEditor::showPresetMenu()
                 juce::PopupMenu::Options::PopupDirection::downwards),
         [this] (int result)
         {
+          #if OSD_WCLAP
+            if (result == importId)
+            {
+                importPresets();
+                return;
+            }
+          #endif
             if (result > 0)
             {
                 globalTapDrawer.resetToCenter();
@@ -3073,6 +3100,52 @@ void OpenSpatialDelayEditor::showPresetMenu()
             }
         });
 }
+
+#if OSD_WCLAP
+/** The user can't get at the folder of the presets. */
+void OpenSpatialDelayEditor::importPresets()
+{
+    presetChooser = std::make_unique<juce::FileChooser> ("Import presets...", juce::File(), "*.osdpreset;*.json");
+    constexpr int flags = juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles
+                        | juce::FileBrowserComponent::canSelectMultipleItems;
+    presetChooser->launchAsync (flags, [this] (const juce::FileChooser& chooser)
+    {
+        juce::StringArray refused;
+        bool isAnyImported = false;
+        const int previous = processorRef.getCurrentPresetIndex();
+        for (const auto& file : chooser.getResults())
+        {
+            if (processorRef.importPreset (file))
+                isAnyImported = true;
+            else
+                refused.add (file.getFileName());
+        }
+
+        if (isAnyImported)
+        {
+            const int imported = processorRef.getCurrentPresetIndex();
+            globalTapDrawer.resetToCenter();
+            resetGlobalTapAPVTSParams();
+            processorRef.loadPreset (imported);
+            processorRef.captureUndoState ("Load Preset");
+        }
+        else
+        {
+            processorRef.setCurrentPresetIndex (previous);
+        }
+        updatePresetButtonText();
+
+        if (! refused.isEmpty())
+            juce::AlertWindow::showAsync (juce::MessageBoxOptions()
+                                              .withIconType (juce::MessageBoxIconType::WarningIcon)
+                                              .withTitle ("Not a preset")
+                                              .withMessage (refused.joinIntoString ("\n"))
+                                              .withButton ("OK")
+                                              .withAssociatedComponent (this),
+                                          nullptr);
+    });
+}
+#endif
 
 void OpenSpatialDelayEditor::updatePresetButtonText()
 {
@@ -3087,6 +3160,20 @@ void OpenSpatialDelayEditor::updatePresetButtonText()
 //==============================================================================
 // Object selection
 //==============================================================================
+/** Shows a value that has changed elsewhere, and returns whether it did. A box tells its onChange of the user's choice a moment later:
+    comparing with the box instead would take the choice back if the timer comes in between. */
+static bool followValue (juce::ComboBox& box, int index)
+{
+    static const juce::Identifier shown ("shownIndex");
+    const bool hasChanged = static_cast<int> (box.getProperties().getWithDefault (shown, -1)) != index;
+    if (hasChanged || box.getSelectedId() == 0)
+    {
+        box.getProperties().set (shown, index);
+        box.setSelectedId (index + 1, juce::dontSendNotification);
+    }
+    return hasChanged;
+}
+
 void OpenSpatialDelayEditor::selectObject (int index)
 {
     currentObjectIndex = juce::jlimit (0, SpatialMapComponent::MAX_OBJECTS - 1, index);
@@ -3132,7 +3219,7 @@ void OpenSpatialDelayEditor::selectObject (int index)
     {
         auto* raw = processorRef.apvts.getRawParameterValue (prefix + "trajectoryShape");
         if (raw)
-            objTrajectoryBox.setSelectedId (static_cast<int> (raw->load()) + 1, juce::dontSendNotification);
+            followValue (objTrajectoryBox, static_cast<int> (raw->load()));
     }
     objTrajectorySpeedAttach = std::make_unique<SliderAttachment>   (processorRef.apvts, prefix + "trajectorySpeed", objTrajectorySpeedSlider);
     objTrajectoryDirAttach   = std::make_unique<ComboBoxAttachment> (processorRef.apvts, prefix + "trajectoryDirection", objTrajectoryDirBox);
@@ -3388,6 +3475,16 @@ void OpenSpatialDelayEditor::updateMapFromParameters()
     }
 }
 
+/** These aren't parameters: a loaded state, a preset or an undo changes them behind the dropdowns' back. */
+void OpenSpatialDelayEditor::syncConfigBoxes()
+{
+    followValue (inputFormatBox, processorRef.configInputFormat.load (std::memory_order_relaxed));
+    followValue (hrtfProfileBox, processorRef.configHrtfProfile.load (std::memory_order_relaxed));
+    const int format = processorRef.configOutputFormat.load (std::memory_order_relaxed);
+    if (followValue (outputFormatBox, format))
+        processorRef.requestOutputFormatChange (format);
+}
+
 void OpenSpatialDelayEditor::timerCallback()
 {
     // issue #131: skip animation + repaint when editor is not visible
@@ -3423,8 +3520,7 @@ void OpenSpatialDelayEditor::timerCallback()
         if (objTrajectoryFwdButton) objTrajectoryFwdButton->setVisible (hasTraj);
         if (objTrajectoryRevButton) objTrajectoryRevButton->setVisible (hasTraj);
         // Issue #182: Sync ComboBox from APVTS (no ComboBoxAttachment)
-        if (objTrajectoryBox.getSelectedId() != trajShape + 1)
-            objTrajectoryBox.setSelectedId (trajShape + 1, juce::dontSendNotification);
+        followValue (objTrajectoryBox, trajShape);
     }
 
     // v0.8: MOD enable/disable — dim wobble knobs + labels when disabled
@@ -3595,7 +3691,7 @@ void OpenSpatialDelayEditor::timerCallback()
         }
 
         // Sync combo selection from parameter (IDs are param index + 1)
-        algorithmBox.setSelectedId (algoIdx + 1, juce::dontSendNotification);
+        followValue (algorithmBox, algoIdx);
     }
 
     // v0.6: Sync OSC port label from processor (v0.7: skip string compare when port unchanged)
@@ -3611,7 +3707,15 @@ void OpenSpatialDelayEditor::timerCallback()
     // v0.9: Sync preset name button text from processor
     // Issue #182: Also force sync after host state restore (Undo/Redo)
     if (processorRef.stateJustRestored.exchange (false, std::memory_order_relaxed))
+    {
         updatePresetButtonText();
+        if (globalTapDrawer.isOpen() != processorRef.getGlobalDrawerOpen())
+        {
+            globalTapDrawer.setOpen (processorRef.getGlobalDrawerOpen());
+            resized();
+        }
+    }
+    syncConfigBoxes();
     {
         int idx = processorRef.getCurrentPresetIndex();
         auto names = processorRef.getPresetNames();
@@ -3822,7 +3926,11 @@ void OpenSpatialDelayEditor::paint (juce::Graphics& g)
     drawSectionHeader (g, rpX, modHeaderY,    rpW - (modToggle ? modToggle->getWidth() + 4 : 46), "MOD");
     drawSectionHeader (g, rpX, toneHeaderY,   rpW - (fltToggle ? fltToggle->getWidth() + 4 : 42), "TONE");
     drawSectionHeader (g, rpX, mixHeaderY,    rpW - (airAbsorptionButton ? airAbsorptionButton->getWidth() + 4 : 42), "MIX");
+  #if OSD_WCLAP
+    drawSectionHeader (g, rpX, oscHeaderY,    rpW, "OSC (NO NETWORK HERE)");
+  #else
     drawSectionHeader (g, rpX, oscHeaderY,    rpW, "OSC");
+  #endif
 
     // Toggle pills (IndicatorToggle instances) self-paint via paintButton() — no manual calls needed
 

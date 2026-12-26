@@ -1,0 +1,6 @@
+/* What libmysofa's CMake would generate. */
+#pragma once
+#define CMAKE_INSTALL_PREFIX ""
+#define CPACK_PACKAGE_VERSION_MAJOR 1
+#define CPACK_PACKAGE_VERSION_MINOR 3
+#define CPACK_PACKAGE_VERSION_PATCH 2

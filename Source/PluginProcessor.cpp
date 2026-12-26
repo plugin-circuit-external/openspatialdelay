@@ -1,6 +1,12 @@
 #include "PluginProcessor.h"
-#include "PluginEditor.h"
-#include "HRTFData.h"
+#if ! OSD_HEADLESS
+ #include "PluginEditor.h"
+#endif
+#if OSD_WCLAP
+ #include "hrtf/sets.h"
+#else
+ #include "HRTFData.h"
+#endif
 
 // libmysofa — SOFA file reader
 extern "C" {
@@ -541,6 +547,19 @@ HRTFDatabase::~HRTFDatabase()
     unload();
 }
 
+#if OSD_WCLAP
+void HRTFDatabase::adopt (MYSOFA_EASY* set)
+{
+    unload();
+    if (set == nullptr)
+        return;
+
+    easyHandle = set;
+    irLength = static_cast<int> (set->hrtf->N);
+    numPositions = static_cast<int> (set->hrtf->M);
+    loaded = true;
+}
+#else
 bool HRTFDatabase::loadFromMemory (const void* data, int dataSize, float targetSampleRate)
 {
     unload();
@@ -579,6 +598,7 @@ bool HRTFDatabase::loadFromMemory (const void* data, int dataSize, float targetS
 
     return true;
 }
+#endif
 
 void HRTFDatabase::getInterpolatedHRIR (float azimuthRad, float elevationRad,
                                          float* irL, float* irR,
@@ -1498,6 +1518,67 @@ void BinauralRenderer::invalidateSources()
 // v0.3: Load HRTF profile into a specific renderer (for double-buffered swap)
 // Called from timerCallback() on the message thread — NOT real-time safe
 //==============================================================================
+#if OSD_WCLAP
+/** Before audio runs. The two large sets take seconds if they have to be resampled: those start as Simple and are loaded
+    while audio runs, as the original loads all of them. */
+void OpenSpatialDelayProcessor::prepareHRTF (bool isBinaural)
+{
+    hrtfLoader.reset();
+    rendererXfading_ = false;
+    rendererXfadeActive_.store (false, std::memory_order_release);
+    prevActiveRendererIdx_ = activeRendererIndex.load (std::memory_order_relaxed);
+
+    const int wanted = isBinaural ? configHrtfProfile.load (std::memory_order_relaxed) : 0;
+    targetHRTFProfile.store (wanted, std::memory_order_relaxed);
+
+    auto& renderer = binauralRenderers[activeRendererIndex.load (std::memory_order_relaxed)];
+    const bool stays = wanted == loadedHRTFProfileIndex && juce::exactlyEqual (hrtfSampleRate, currentSampleRate);
+    if (! stays)
+    {
+        PackedHRTF loader (hrtf_sets::get (wanted), static_cast<float> (currentSampleRate));
+        const bool isQuick = ! loader.isSlow();
+        while (isQuick && ! loader.work (1000.0)) {}
+        renderer.hrtfDatabase.adopt (loader.release());
+        loadedHRTFProfileIndex = isQuick ? wanted : -1;
+        hrtfSampleRate = currentSampleRate;
+    }
+    renderer.setProfile (renderer.hrtfDatabase.isLoaded() ? wanted : 0);  // its buffers depend on the block size
+}
+
+/** On the main thread while audio may run, until loadedHRTFProfileIndex is targetHRTFProfile. */
+void OpenSpatialDelayProcessor::continueLoadingHRTF (double milliseconds)
+{
+    const int wanted = targetHRTFProfile.load (std::memory_order_relaxed);
+    if (wanted == loadedHRTFProfileIndex)
+    {
+        hrtfLoader.reset();
+        return;
+    }
+
+    if (hrtfLoader == nullptr || hrtfLoaderProfile != wanted)
+    {
+        hrtfLoader = std::make_unique<PackedHRTF> (hrtf_sets::get (wanted), static_cast<float> (currentSampleRate));
+        hrtfLoaderProfile = wanted;
+    }
+    if (! hrtfLoader->work (milliseconds))
+        return;
+
+    // The audio thread may still be fading from the renderer that comes next, or about to start that
+    if (rendererXfadeActive_.load (std::memory_order_acquire) || juce::Time::getMillisecondCounter() - lastRendererSwap < 100)
+        return;
+
+    auto& renderer = binauralRenderers[prepareRendererIndex];
+    renderer.prepare (currentSampleRate, static_cast<int> (monoInputBuffer.size()));
+    renderer.hrtfDatabase.adopt (hrtfLoader->release());
+    renderer.setProfile (renderer.hrtfDatabase.isLoaded() ? wanted : 0);
+    hrtfLoader.reset();
+
+    activeRendererIndex.store (prepareRendererIndex, std::memory_order_release);
+    prepareRendererIndex = 1 - prepareRendererIndex;
+    lastRendererSwap = juce::Time::getMillisecondCounter();
+    loadedHRTFProfileIndex = wanted;
+}
+#else
 void OpenSpatialDelayProcessor::loadHRTFProfileIntoRenderer (
     int profileIndex, BinauralRenderer& renderer)
 {
@@ -1568,6 +1649,7 @@ void OpenSpatialDelayProcessor::loadHRTFProfile (int profileIndex)
     prepareRendererIndex = 1 - prepareRendererIndex;
     loadedHRTFProfileIndex = profileIndex;
 }
+#endif
 
 //==============================================================================
 // v0.3: Timer callback — background HRTF loading
@@ -1576,6 +1658,7 @@ void OpenSpatialDelayProcessor::loadHRTFProfile (int profileIndex)
 //==============================================================================
 void OpenSpatialDelayProcessor::timerCallback()
 {
+  #if ! OSD_WCLAP  // continueLoadingHRTF() does it there
     // --- HRTF profile loading (existing, unchanged) ---
     int wantedProfile = targetHRTFProfile.load (std::memory_order_relaxed);
     if (wantedProfile != loadedHRTFProfileIndex
@@ -1588,6 +1671,7 @@ void OpenSpatialDelayProcessor::timerCallback()
         prepareRendererIndex = 1 - prepareRendererIndex;
         loadedHRTFProfileIndex = wantedProfile;
     }
+  #endif
 
     // --- v0.6: ADM-OSC connection management (edge-detect enable/disable) ---
     // oscReceiveEnabled is a plain member (not APVTS) so it stays out of the DAW undo stack (issue E20)
@@ -2301,25 +2385,63 @@ void OpenSpatialDelayProcessor::saveUserPreset (const juce::String& name, const 
     pd.name     = name;
     pd.category = category.isEmpty() ? juce::String ("User") : category;
     pd.isFactory = false;
-    auto json   = serializePresetToJson (pd);
+    writeUserPreset (pd);
+}
 
-    auto dir = getPresetDirectory().getChildFile (pd.category);
+bool OpenSpatialDelayProcessor::importPreset (const juce::File& source)
+{
+    const auto json = source.loadFileAsString();
+    const auto parsed = juce::JSON::parse (json);
+    if (! parsed["taps"].isArray() || ! parsed.hasProperty ("delayTime") || ! parsed.hasProperty ("feedback"))
+        return false;
+
+    auto pd = parsePresetJson (json);
+    if (pd.name.trim().isEmpty())
+        pd.name = source.getFileNameWithoutExtension();
+    pd.category = "User";
+    pd.isFactory = false;
+
+    // Another preset of that name stays
+    const auto name = pd.name;
+    const auto isTaken = [&] { return std::any_of (allPresets.begin(), allPresets.end(), [&] (const auto& p) { return ! p.isFactory && p.name == pd.name; }); };
+    for (int number = 2; isTaken(); ++number)
+        pd.name = name + " (" + juce::String (number) + ")";
+
+    return writeUserPreset (pd);
+}
+
+/** A preset of the same name and category is replaced, as when the user saves the one that is loaded. */
+bool OpenSpatialDelayProcessor::writeUserPreset (const PresetData& pd)
+{
+    // "./": a name that starts with ~ isn't a path. Characters no file name may have are only left out there
+    auto dir = getPresetDirectory().getChildFile ("./" + pd.category);
     dir.createDirectory();
 
-    auto file = dir.getChildFile (name + ".osdpreset");
-    file.replaceWithText (json);
+    const auto existing = std::find_if (allPresets.begin(), allPresets.end(), [&] (const auto& p) { return ! p.isFactory && p.name == pd.name && p.category == pd.category; });
+    auto file = existing != allPresets.end() ? existing->file : juce::File();
+    if (file == juce::File())
+    {
+        auto legalName = juce::File::createLegalFileName (pd.name).trim();
+        if (legalName.isEmpty())
+            legalName = "Preset";
+        file = dir.getChildFile ("./" + legalName + ".osdpreset");
+        for (int number = 2; file.exists(); ++number)
+            file = dir.getChildFile ("./" + legalName + " (" + juce::String (number) + ").osdpreset");
+    }
+    const bool isWritten = file.replaceWithText (serializePresetToJson (pd));
 
     // Refresh all presets and update index
     loadAllPresets();
     for (int i = 0; i < static_cast<int> (allPresets.size()); ++i)
     {
-        if (allPresets[static_cast<size_t> (i)].name == name
+        if (allPresets[static_cast<size_t> (i)].name == pd.name
             && allPresets[static_cast<size_t> (i)].category == pd.category)
         {
             currentPresetIndex = i;
             break;
         }
     }
+    return isWritten;
 }
 
 void OpenSpatialDelayProcessor::loadAllPresets()
@@ -2354,6 +2476,7 @@ void OpenSpatialDelayProcessor::loadAllPresets()
                     pd.name = file.getFileNameWithoutExtension();
                 pd.category = "User";
                 pd.isFactory = false;
+                pd.file = file;
                 allPresets.push_back (pd);
             }
         }
@@ -2379,6 +2502,7 @@ void OpenSpatialDelayProcessor::loadAllPresets()
                         pd.name = file.getFileNameWithoutExtension();
                     pd.category = subCat;
                     pd.isFactory = false;
+                    pd.file = file;
                     allPresets.push_back (pd);
                 }
             }
@@ -2992,8 +3116,12 @@ void OpenSpatialDelayProcessor::prepareToPlay (double sampleRate, int samplesPer
     wetBufL.resize (static_cast<size_t> (samplesPerBlock), 0.0f);
     wetBufR.resize (static_cast<size_t> (samplesPerBlock), 0.0f);
 
+  #if OSD_WCLAP
+    prepareHRTF (effectiveFormat == OutputFormat::Binaural);
+  #else
     // Force HRTF profile reload at new sample rate
     loadedHRTFProfileIndex = -1;
+  #endif
 
     // v0.6: Timer at ~60Hz for HRTF loading, OSC management, and trajectory animation
     startTimerHz (60);
@@ -3010,6 +3138,31 @@ void OpenSpatialDelayProcessor::releaseResources()
     inputBufferL.clear();
     inputBufferR.clear();
 }
+
+#if OSD_WCLAP
+/** The host starts from silence: nothing of what sounded before comes back. Allocates nothing. */
+void OpenSpatialDelayProcessor::reset()
+{
+    std::fill (delayBufferL.begin(), delayBufferL.end(), 0.0f);
+    std::fill (delayBufferR.begin(), delayBufferR.end(), 0.0f);
+    std::fill (dryDelayLineL.begin(), dryDelayLineL.end(), 0.0f);
+    std::fill (dryDelayLineR.begin(), dryDelayLineR.end(), 0.0f);
+    feedbackSample = 0.0f;
+
+    for (int i = 0; i < MAX_OBJECTS; ++i)
+    {
+        pvPitchShifters[i].reset();
+        dopplerDelayAccum[i] = 0.0f;
+        for (auto& filter : nfcFilters[i])
+            filter.reset();
+    }
+    doppler.resetAll();
+    filters.resetAll();
+    lfeFilter.reset();
+    binauralRenderers[0].reset();
+    binauralRenderers[1].reset();
+}
+#endif
 
 // #############################################################################
 // DELAY-SPECIFIC — Delay line, pitch shifter, tempo sync
@@ -6424,7 +6577,11 @@ void OpenSpatialDelayProcessor::setStateInformation (const void* data, int sizeI
 //==============================================================================
 juce::AudioProcessorEditor* OpenSpatialDelayProcessor::createEditor()
 {
+  #if OSD_HEADLESS
+    return nullptr;
+  #else
     return new OpenSpatialDelayEditor (*this);
+  #endif
 }
 
 //==============================================================================

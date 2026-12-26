@@ -170,6 +170,16 @@ public:
         return juce::Font (juce::FontOptions (dmSansRegular).withHeight (13.0f));
     }
 
+  #if OSD_WCLAP
+    // The window is all the space there is. JUCE 8.0.18 opens the menu over its box, where the trajectory's would show two lines
+    juce::PopupMenu::Options getOptionsForComboBoxPopupMenu (juce::ComboBox& box, juce::Label& label) override
+    {
+        const auto options = LookAndFeel_V4::getOptionsForComboBoxPopupMenu (box, label);
+        const bool isLow = box.getScreenBounds().getCentreY() > box.getTopLevelComponent()->getScreenBounds().getCentreY();
+        return isLow ? options.withItemThatMustBeVisible (0) : options;
+    }
+  #endif
+
     juce::Font getPopupMenuFont() override
     {
         return juce::Font (juce::FontOptions (dmSansRegular).withHeight (13.0f));
@@ -601,6 +611,11 @@ private:
     PresetSaveOverlay presetSaveOverlay;
     void showPresetMenu();
     void updatePresetButtonText();
+    void syncConfigBoxes();
+  #if OSD_WCLAP
+    void importPresets();
+    std::unique_ptr<juce::FileChooser> presetChooser;
+  #endif
 
     // v0.7: Input format dropdown (header bar)
     juce::ComboBox inputFormatBox;

@@ -47,6 +47,7 @@ struct PresetData
     };
     TapData taps[PRESET_MAX_OBJECTS] = {};
     bool isFactory = false;  // v0.9: true for factory presets written to disk
+    juce::File file {};      // of a user preset, not written into it
 };
 
 //==============================================================================

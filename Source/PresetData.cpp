@@ -1193,6 +1193,26 @@ juce::String serializePresetToJson (const PresetData& pd)
     return juce::JSON::toString (juce::var (obj), false);
 }
 
+/** A file can hold any number. These get into filters and positions without a parameter's limits. */
+static void limitPreset (PresetData& pd)
+{
+    const PresetData defaults;
+    auto limit = [] (float& value, float low, float high, float fallback) {
+        value = std::isfinite (value) ? juce::jlimit (low, high, value) : fallback;
+    };
+    limit (pd.filterLP, 20.0f, 20000.0f, defaults.filterLP);
+    limit (pd.filterHP, 20.0f, 20000.0f, defaults.filterHP);
+    limit (pd.filterLPQ, 0.1f, 8.0f, defaults.filterLPQ);
+    limit (pd.filterHPQ, 0.1f, 8.0f, defaults.filterHPQ);
+    pd.hrtfProfile = juce::jlimit (0, 5, pd.hrtfProfile);
+    for (auto& tap : pd.taps)
+    {
+        limit (tap.azimuthDeg, -180.0f, 180.0f, 0.0f);
+        limit (tap.elevationDeg, -90.0f, 90.0f, 0.0f);
+        limit (tap.distance, 0.0f, 1.0f, 0.5f);
+    }
+}
+
 PresetData parsePresetJson (const juce::String& json)
 {
     PresetData pd;
@@ -1251,6 +1271,7 @@ PresetData parsePresetJson (const juce::String& json)
             }
         }
     }
+    limitPreset (pd);
     return pd;
 }
 

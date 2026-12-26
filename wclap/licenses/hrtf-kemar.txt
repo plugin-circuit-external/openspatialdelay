@@ -1,0 +1,10 @@
+HRTF Measurements of a KEMAR Dummy-Head Microphone, large pinna, 44.1 kHz, 512 samples: 710 directions.
+Bill Gardner and Keith Martin, MIT Media Lab. https://sound.media.mit.edu/resources/KEMAR.html
+
+Copyright 1994 by the MIT Media Laboratory. It is provided free with no restrictions on use, provided the authors are cited when the
+data is used in any research or commercial application.
+
+W. G. Gardner and K. D. Martin: HRTF measurements of a KEMAR. J. Acoust. Soc. Am. 97, 3907-3908, 1995.
+
+Converted to SOFA by Piotr Majdak and Michael Mihocic, Acoustics Research Institute, OeAW. Repacked from that file here with its values
+rounded to 32 bits, as libmysofa reads them.
